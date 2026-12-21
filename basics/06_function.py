@@ -1,3 +1,5 @@
+"""1日の労働時間のうち、8時間を超えた分を残業時間として求める。"""
+
 def overtime(work_hours):
     if work_hours > 8:
         return work_hours - 8
