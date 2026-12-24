@@ -1,0 +1,189 @@
+"""勤怠チェッカー：勤怠データのCSVファイルを読み、確認が必要な日をCSV形式で一覧表示する。
+
+使い方：python3 app/kintai_checker.py 勤怠ファイルのパス
+"""
+
+import csv
+import io
+import sys
+from datetime import datetime
+
+# 入力ファイルに必要な列
+COLUMNS = ["date", "employee_id", "name", "start", "end", "break_minutes"]
+
+# 出力結果のヘッダー
+OUTPUT_HEADER = ["date", "employee_id", "name", "work_time", "problems"]
+
+# 勤怠のルール（時刻と時間は、すべて「分」で表す）
+SIX_HOURS = 6 * 60
+EIGHT_HOURS = 8 * 60
+BREAK_OVER_SIX_HOURS = 45    # 労働時間が6時間を超える場合に必要な休憩
+BREAK_OVER_EIGHT_HOURS = 60  # 労働時間が8時間を超える場合に必要な休憩
+NIGHT_END = 5 * 60           # 深夜の時間帯の終わり（5時）
+NIGHT_START = 22 * 60        # 深夜の時間帯の始まり（22時）
+
+CANNOT_CALCULATE = "計算できません"
+
+
+def read_rows(path):
+    """CSVファイルを読み込み、行のリストを返す。"""
+    # utf-8-sig を指定すると、先頭に目印（BOM）が付いたUTF-8のファイルも読める
+    with open(path, encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        header = reader.fieldnames or []
+        missing = [column for column in COLUMNS if column not in header]
+        if header and missing:
+            raise ValueError(f"必要な列がありません：{'、'.join(missing)}")
+
+        rows = []
+        for data in reader:
+            # 必要な列だけを取り出し、前後の余分な空白を取り除く
+            rows.append({column: (data[column] or "").strip() for column in COLUMNS})
+        return rows
+
+
+def check_date(text):
+    """実在する日付か確かめる。正しくなければ ValueError を発生させる。"""
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError(f"日付が不正です：{text}") from None
+
+
+def is_number(text):
+    """半角数字だけの文字列なら True を返す。"""
+    return text.isascii() and text.isdigit()
+
+
+def parse_time(text, label):
+    """時刻を「0時からの分数」に変換する（例："09:30" → 570）。空なら None を返す。"""
+    if text == "":
+        return None
+
+    parts = text.split(":")
+    if len(parts) == 2 and is_number(parts[0]) and is_number(parts[1]):
+        hour = int(parts[0])
+        minute = int(parts[1])
+        if hour <= 23 and minute <= 59:
+            return hour * 60 + minute
+    raise ValueError(f"{label}が不正です：{text}")
+
+
+def parse_break(text):
+    """休憩時間を数値に変換する（例："60" → 60）。空なら None を返す。"""
+    if text == "":
+        return None
+    if is_number(text):
+        return int(text)
+    raise ValueError(f"休憩時間が不正です：{text}")
+
+
+def find_problems(start, end, break_minutes, work_minutes):
+    """休憩不足、8時間を超える労働、深夜の勤務のうち、該当する条件のリストを返す。"""
+    problems = []
+
+    if work_minutes > EIGHT_HOURS:
+        required_break = BREAK_OVER_EIGHT_HOURS
+    elif work_minutes > SIX_HOURS:
+        required_break = BREAK_OVER_SIX_HOURS
+    else:
+        required_break = 0
+
+    if break_minutes < required_break:
+        problems.append("休憩不足")
+    if work_minutes > EIGHT_HOURS:
+        problems.append("8時間を超える労働")
+    if start < NIGHT_END or end > NIGHT_START:
+        problems.append("深夜の勤務")
+
+    return problems
+
+
+def format_minutes(minutes):
+    """分数を読みやすい形に変換する（例：481 → "8時間1分"）。"""
+    return f"{minutes // 60}時間{minutes % 60}分"
+
+
+def to_csv_line(values):
+    """値のリストを「,」区切りの1行の文字列に変換する。"""
+    # csv.writer を使うと、「,」を含む値が自動で " に囲まれる
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="").writerow(values)
+    return buffer.getvalue()
+
+
+def check_row(row):
+    """1行分のデータを調べ、表示する値のリストを返す。該当する条件がなければ None を返す。"""
+    work_text = CANNOT_CALCULATE
+    problems = []
+
+    try:
+        # 文字を数値に変換する（不正な値があれば、下の except に進む）
+        check_date(row["date"])
+        start = parse_time(row["start"], "始業時刻")
+        end = parse_time(row["end"], "終業時刻")
+        break_minutes = parse_break(row["break_minutes"])
+
+        # 空欄を調べる
+        if start is None or end is None:
+            problems.append("打刻漏れ")
+        if break_minutes is None:
+            problems.append("入力漏れ")
+
+        # 空欄がなければ、労働時間を計算して残りの条件を調べる
+        if not problems:
+            if end < start:
+                raise ValueError("終業時刻が始業時刻より前です")
+            work_minutes = end - start - break_minutes
+            if work_minutes < 0:
+                raise ValueError("休憩時間が勤務時間より長いです")
+            work_text = format_minutes(work_minutes)
+            problems = find_problems(start, end, break_minutes, work_minutes)
+    except ValueError as error:
+        problems = [f"エラー（{error}）"]
+
+    if not problems:
+        return None
+    return [row["date"], row["employee_id"], row["name"], work_text, "／".join(problems)]
+
+
+def main():
+    """全体の進行役：ファイルを読み込み、1行ずつ調べて結果を表示する。"""
+    if len(sys.argv) != 2:
+        print("使い方：python3 app/kintai_checker.py 勤怠ファイルのパス")
+        sys.exit(1)
+    path = sys.argv[1]
+
+    try:
+        rows = read_rows(path)
+    except FileNotFoundError:
+        print(f"ファイルが見つかりません：{path}")
+        sys.exit(1)
+    except UnicodeDecodeError:
+        print(f"ファイルの文字コードがUTF-8ではありません：{path}")
+        sys.exit(1)
+    except ValueError as error:
+        print(error)
+        sys.exit(1)
+
+    if not rows:
+        print("データがありません")
+        return
+
+    results = []
+    for row in rows:
+        result = check_row(row)
+        if result is not None:
+            results.append(result)
+
+    if not results:
+        print("該当するデータはありません")
+        return
+
+    print(to_csv_line(OUTPUT_HEADER))
+    for result in results:
+        print(to_csv_line(result))
+
+
+if __name__ == "__main__":
+    main()
