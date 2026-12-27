@@ -90,9 +90,9 @@ date,employee_id,name,start,end,break_minutes,expected_result,reason
 2026-12-16,E003,鈴木 一郎,09:00,18:00,60,該当なし,労働時間は8時間ぴったりで、8時間を超えない
 ```
 
-### 4. 期待結果が決まっていないケース
+### 4. 期待する結果が決まっていないケース
 
-「未決定の事項」に関わるため、取り扱いが決まったあとに期待結果を記入する。
+「未決定の事項」に関わるため、取り扱いが決まったあとに期待する結果を記入する。
 
 ```
 date,employee_id,name,start,end,break_minutes,expected_result,reason
