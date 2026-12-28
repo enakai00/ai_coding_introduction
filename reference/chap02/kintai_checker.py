@@ -25,7 +25,7 @@ NIGHT_START = 22 * 60        # 深夜の時間帯の始まり（22時）
 CANNOT_CALCULATE = "計算できません"
 
 
-def read_rows(path):
+def read_rows(path: str) -> list[dict[str, str]]:
     """CSVファイルを読み込み、行のリストを返す。"""
     # utf-8-sig を指定すると、先頭に目印（BOM）が付いたUTF-8のファイルも読める
     with open(path, encoding="utf-8-sig", newline="") as file:
@@ -42,7 +42,7 @@ def read_rows(path):
         return rows
 
 
-def check_date(text):
+def check_date(text: str) -> None:
     """実在する日付か確かめる。正しくなければ ValueError を発生させる。"""
     try:
         datetime.strptime(text, "%Y-%m-%d")
@@ -50,12 +50,12 @@ def check_date(text):
         raise ValueError(f"日付が不正です：{text}") from None
 
 
-def is_number(text):
+def is_number(text: str) -> bool:
     """半角数字だけの文字列なら True を返す。"""
     return text.isascii() and text.isdigit()
 
 
-def parse_time(text, label):
+def parse_time(text: str, label: str) -> int | None:
     """時刻を「0時からの分数」に変換する（例："09:30" → 570）。空なら None を返す。"""
     if text == "":
         return None
@@ -69,7 +69,7 @@ def parse_time(text, label):
     raise ValueError(f"{label}が不正です：{text}")
 
 
-def parse_break(text):
+def parse_break(text: str) -> int | None:
     """休憩時間を数値に変換する（例："60" → 60）。空なら None を返す。"""
     if text == "":
         return None
@@ -78,7 +78,7 @@ def parse_break(text):
     raise ValueError(f"休憩時間が不正です：{text}")
 
 
-def find_problems(start, end, break_minutes, work_minutes):
+def find_problems(start: int, end: int, break_minutes: int, work_minutes: int) -> list[str]:
     """休憩不足、8時間を超える労働、深夜の勤務のうち、該当する条件のリストを返す。"""
     problems = []
 
@@ -99,12 +99,12 @@ def find_problems(start, end, break_minutes, work_minutes):
     return problems
 
 
-def format_minutes(minutes):
+def format_minutes(minutes: int) -> str:
     """分数を読みやすい形に変換する（例：481 → "8時間1分"）。"""
     return f"{minutes // 60}時間{minutes % 60}分"
 
 
-def to_csv_line(values):
+def to_csv_line(values: list[str]) -> str:
     """値のリストを「,」区切りの1行の文字列に変換する。"""
     # csv.writer を使うと、「,」を含む値が自動で " に囲まれる
     buffer = io.StringIO()
@@ -112,7 +112,7 @@ def to_csv_line(values):
     return buffer.getvalue()
 
 
-def check_row(row):
+def check_row(row: dict[str, str]) -> list[str] | None:
     """1行分のデータを調べ、表示する値のリストを返す。該当する条件がなければ None を返す。"""
     work_text = CANNOT_CALCULATE
     problems = []
@@ -147,7 +147,7 @@ def check_row(row):
     return [row["date"], row["employee_id"], row["name"], work_text, "／".join(problems)]
 
 
-def main():
+def main() -> None:
     """全体の進行役：ファイルを読み込み、1行ずつ調べて結果を表示する。"""
     if len(sys.argv) != 2:
         print("使い方：python3 app/kintai_checker.py 勤怠ファイルのパス")
