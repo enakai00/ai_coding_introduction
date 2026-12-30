@@ -9,7 +9,7 @@
 | 実施日 | 2026-12-29 |
 | テスト対象 | `app/kintai_checker.py` |
 | テストケース | `docs/requirements.md` の「テストケース」1〜4と、追加の確認 |
-| 実行環境 | Python 3.15.3（Darwin） |
+| 実行環境 | Python 3.15.3（macOS） |
 
 ### テスト方法
 
