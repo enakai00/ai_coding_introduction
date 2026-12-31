@@ -43,12 +43,27 @@ def read_rows(path: str) -> list[dict[str, str]]:
         return rows
 
 
-def parse_date(text: str) -> date:
-    """日付の文字列を、日付のデータに変換する。正しくなければ ValueError を発生させる。"""
+def check_date(text: str) -> date:
+    """実在する日付か確かめ、変換した日付を返す。正しくなければ ValueError を発生させる。"""
     try:
         return datetime.strptime(text, "%Y-%m-%d").date()
     except ValueError:
         raise ValueError(f"日付が不正です：{text}") from None
+
+
+def find_duplicates(rows: list[dict[str, str]]) -> set[tuple[date, str]]:
+    """2行以上ある「日付と社員番号の組」の集合を返す。"""
+    counts = Counter()
+    for row in rows:
+        # 社員番号が空欄の行と、日付が不正な行は、重複の対象にしない
+        if row["employee_id"] == "":
+            continue
+        try:
+            work_date = check_date(row["date"])
+        except ValueError:
+            continue
+        counts[(work_date, row["employee_id"])] += 1
+    return {key for key, count in counts.items() if count > 1}
 
 
 def is_number(text: str) -> bool:
@@ -77,32 +92,6 @@ def parse_break(text: str) -> int | None:
     if is_number(text):
         return int(text)
     raise ValueError(f"休憩時間が不正です：{text}")
-
-
-def make_key(row: dict[str, str]) -> tuple[date, str] | None:
-    """日付と社員番号の組を作る。重複の対象にしない行の場合は None を返す。"""
-    if row["employee_id"] == "":
-        return None
-    try:
-        return (parse_date(row["date"]), row["employee_id"])
-    except ValueError:
-        return None
-
-
-def find_duplicate_keys(rows: list[dict[str, str]]) -> set[tuple[date, str]]:
-    """すべての行を調べて、2回以上現れた日付と社員番号の組を返す。"""
-    keys = []
-    for row in rows:
-        key = make_key(row)
-        if key is not None:
-            keys.append(key)
-
-    counts = Counter(keys)
-    duplicate_keys = set()
-    for key in keys:
-        if counts[key] > 1:
-            duplicate_keys.add(key)
-    return duplicate_keys
 
 
 def find_problems(start: int, end: int, break_minutes: int, work_minutes: int) -> list[str]:
@@ -139,8 +128,11 @@ def to_csv_line(values: list[str]) -> str:
     return buffer.getvalue()
 
 
-def check_row(row: dict[str, str], duplicate_keys: set[tuple[date, str]]) -> list[str] | None:
-    """1行分のデータを調べ、表示する値のリストを返す。該当する条件がなければ None を返す。"""
+def check_row(row: dict[str, str], duplicates: set[tuple[date, str]]) -> list[str] | None:
+    """1行分のデータを調べ、表示する値のリストを返す。該当する条件がなければ None を返す。
+
+    duplicates には、find_duplicates で見つけた、重複している日付と社員番号の組を渡す。
+    """
     work_text = CANNOT_CALCULATE
     problems = []
 
@@ -149,12 +141,12 @@ def check_row(row: dict[str, str], duplicate_keys: set[tuple[date, str]]) -> lis
         if row["employee_id"] == "":
             raise ValueError("社員番号が空欄です")
 
-        # 重複した行は、どの行が正しいかわからないので、ほかの条件を調べない
-        if make_key(row) in duplicate_keys:
+        # 重複した行は、どの行が正しいかがわからないので、ほかの条件を調べない
+        work_date = check_date(row["date"])
+        if (work_date, row["employee_id"]) in duplicates:
             raise ValueError("同じ日付、同じ社員番号の行が複数あります")
 
         # 文字を数値に変換する（不正な値があれば、下の except に進む）
-        parse_date(row["date"])
         start = parse_time(row["start"], "始業時刻")
         end = parse_time(row["end"], "終業時刻")
         break_minutes = parse_break(row["break_minutes"])
@@ -205,12 +197,10 @@ def main() -> None:
         print("データがありません")
         return
 
-    # 重複は1行だけを見てもわからないので、先にすべての行を調べておく
-    duplicate_keys = find_duplicate_keys(rows)
-
+    duplicates = find_duplicates(rows)
     results = []
     for row in rows:
-        result = check_row(row, duplicate_keys)
+        result = check_row(row, duplicates)
         if result is not None:
             results.append(result)
 
