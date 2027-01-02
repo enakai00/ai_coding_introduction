@@ -7,12 +7,11 @@ import pytest
 
 from app.kintai_checker import (
     calculate_overtime,
-    check_overtime_limit,
     check_row,
     find_problems,
     format_minutes,
     parse_time,
-    sum_overtime,
+    summarize_overtime,
 )
 
 
@@ -166,46 +165,46 @@ def test_check_row_returns_none_when_break_is_too_long():
     assert overtime is None
 
 
-# ---- sum_overtime：社員ごとに残業時間を集計する ----
-# 1行ごとの「社員番号、氏名、残業時間（分）」の組を渡す
+# ---- summarize_overtime：社員ごとに残業時間を集計する ----
+# 集計に使う列だけを含む行を用意して、残業時間（分）のリストと一緒に渡す
 
-def test_sum_overtime_adds_up_for_each_employee():
-    records = [
-        ("E001", "山田 太郎", 30),
-        ("E002", "佐藤 花子", 60),
-        ("E001", "山田 太郎", 15),
+YAMADA = {"employee_id": "E001", "name": "山田 太郎"}
+SATO = {"employee_id": "E002", "name": "佐藤 花子"}
+
+
+def test_summarize_overtime_adds_up_for_each_employee():
+    assert summarize_overtime([SATO, YAMADA, SATO], [30, 60, 15]) == [
+        ["E002", "佐藤 花子", "0時間45分", "0", ""],
+        ["E001", "山田 太郎", "1時間0分", "0", ""],
     ]
-    assert sum_overtime(records) == {
-        "E001": {"name": "山田 太郎", "overtime": 45, "excluded_rows": 0},
-        "E002": {"name": "佐藤 花子", "overtime": 60, "excluded_rows": 0},
-    }
 
 
-def test_sum_overtime_includes_employee_without_overtime():
-    records = [("E001", "山田 太郎", 0)]
-    assert sum_overtime(records) == {"E001": {"name": "山田 太郎", "overtime": 0, "excluded_rows": 0}}
+def test_summarize_overtime_includes_employee_without_overtime():
+    assert summarize_overtime([YAMADA], [0]) == [["E001", "山田 太郎", "0時間0分", "0", ""]]
 
 
-def test_sum_overtime_counts_excluded_rows():
-    records = [("E001", "山田 太郎", None), ("E001", "山田 太郎", 60), ("E001", "山田 太郎", None)]
-    assert sum_overtime(records) == {"E001": {"name": "山田 太郎", "overtime": 60, "excluded_rows": 2}}
+def test_summarize_overtime_counts_excluded_rows():
+    assert summarize_overtime([YAMADA, YAMADA, YAMADA], [None, 60, None]) == [
+        ["E001", "山田 太郎", "1時間0分", "2", ""],
+    ]
 
 
-def test_sum_overtime_ignores_empty_employee_id():
-    records = [("", "山田 太郎", None), ("E002", "佐藤 花子", 60)]
-    assert list(sum_overtime(records)) == ["E002"]
+def test_summarize_overtime_ignores_empty_employee_id():
+    no_id = {"employee_id": "", "name": "山田 太郎"}
+    assert summarize_overtime([no_id, SATO], [None, 60]) == [["E002", "佐藤 花子", "1時間0分", "0", ""]]
+    assert summarize_overtime([no_id], [None]) == []
 
 
-def test_sum_overtime_uses_last_name():
-    records = [("E003", "鈴木 一郎", 60), ("E003", "鈴木 次郎", 60)]
-    assert sum_overtime(records) == {"E003": {"name": "鈴木 次郎", "overtime": 120, "excluded_rows": 0}}
+def test_summarize_overtime_uses_last_name():
+    renamed = {"employee_id": "E001", "name": "鈴木 太郎"}
+    assert summarize_overtime([YAMADA, renamed], [60, 60]) == [["E001", "鈴木 太郎", "2時間0分", "0", ""]]
 
-
-# ---- check_overtime_limit：45時間を超える残業を警告する ----
 
 def test_no_warning_at_45_hours():
-    assert check_overtime_limit(45 * 60) == ""
+    assert summarize_overtime([YAMADA], [45 * 60]) == [["E001", "山田 太郎", "45時間0分", "0", ""]]
 
 
 def test_warning_over_45_hours():
-    assert check_overtime_limit(45 * 60 + 1) == "45時間を超える残業"
+    assert summarize_overtime([YAMADA, YAMADA], [45 * 60 + 1, None]) == [
+        ["E001", "山田 太郎", "45時間1分", "1", "45時間を超える残業"],
+    ]

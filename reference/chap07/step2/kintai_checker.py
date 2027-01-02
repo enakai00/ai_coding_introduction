@@ -123,37 +123,38 @@ def calculate_overtime(work_minutes: int) -> int:
     return 0
 
 
-def sum_overtime(records: list[tuple[str, str, int | None]]) -> dict[str, dict[str, str | int]]:
-    """社員ごとに、残業時間の合計（分）と、合計に含めなかった行の数を集計する。
+def summarize_overtime(rows: list[dict[str, str]], overtimes: list[int | None]) -> list[list[str]]:
+    """社員ごとに残業時間を集計し、表示する値のリストを返す。
 
-    records には、1行ごとの「社員番号、氏名、残業時間（分）」の組を渡す。
+    overtimes には、1行ごとの残業時間（分）を、rows と同じ順番で渡す。
     残業時間は、計算できない行では None とする。
     """
-    summary = {}
-    for employee_id, name, overtime in records:
+    names = {}            # 社員番号と氏名
+    totals = Counter()    # 社員番号と残業時間の合計（分）
+    excluded = Counter()  # 社員番号と合計に含めなかった行の数
+
+    for row, overtime in zip(rows, overtimes):
         # 社員番号が空欄の行は、誰の勤務かがわからないので、集計しない
+        employee_id = row["employee_id"]
         if employee_id == "":
             continue
 
-        # はじめて現れた社員は、0から数え始める
-        if employee_id not in summary:
-            summary[employee_id] = {"name": name, "overtime": 0, "excluded_rows": 0}
-
         # 氏名が違う場合は、最後に現れた行の氏名を使う
-        summary[employee_id]["name"] = name
+        names[employee_id] = row["name"]
 
         if overtime is None:
-            summary[employee_id]["excluded_rows"] += 1
+            excluded[employee_id] += 1
         else:
-            summary[employee_id]["overtime"] += overtime
-    return summary
+            totals[employee_id] += overtime
 
-
-def check_overtime_limit(overtime: int) -> str:
-    """残業時間の合計（分）が45時間を超える場合は警告を返す。45時間以下なら空の文字列を返す。"""
-    if overtime > OVERTIME_LIMIT:
-        return "45時間を超える残業"
-    return ""
+    summaries = []
+    for employee_id, name in names.items():
+        total = totals[employee_id]
+        warning = ""
+        if total > OVERTIME_LIMIT:
+            warning = "45時間を超える残業"
+        summaries.append([employee_id, name, format_minutes(total), str(excluded[employee_id]), warning])
+    return summaries
 
 
 def format_minutes(minutes: int) -> str:
